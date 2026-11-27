@@ -5,6 +5,15 @@
 // screen (fixed/minsum/pairs/brute, weighed by zlib level 1) -> final compression
 // with an own optimal-parsing deflate (hash-chain LZ77 + cost-model iterations +
 // fixed 262 KiB blocks, dynamic or static Huffman, whichever is smaller).
+// FIX 28 Nov 2026: the 27 Nov submission was rejected for run_completes timeout
+// (grader: 1 CPU, 60 s wall for all 8 instances). The original budgets
+// (CHAIN_DEPTH 128, DP_PASSES 15, two finalists) ran ~44 s pinned to 1 CPU
+// locally and timed out on the grader. Cut to CHAIN_DEPTH 48, DP_PASSES 5 and
+// one finalist: ~23 s on 1 CPU, RSS ~395 MiB, practice 715,700 (was 729,260).
+// Measured trade-offs (1-CPU practice runs): depth 128 + passes 5 = 26.9 s /
+// 722,000; depth 48 + passes 15 = 28.5 s / 723,819; an entropy proxy for the
+// brute screen = 17.4 s / 706,077 (too lossy). Speed wins over the last points:
+// a timeout scores zero.
 import { inflateSync, deflateSync, constants } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,8 +22,8 @@ import { join } from 'node:path';
 // Tunables (fixed work budgets; never read the clock, so two runs agree).
 // ---------------------------------------------------------------------------
 const BLOCK_BYTES = 262144; // max input bytes per deflate block
-const CHAIN_DEPTH = 128; // hash-chain depth for match search (cached, so one pass)
-const DP_PASSES = 15; // cost-model refinement iterations per block (entropy costs)
+const CHAIN_DEPTH = 48; // hash-chain depth for match search (cached, so one pass)
+const DP_PASSES = 5; // cost-model refinement iterations per block (entropy costs)
 const SCREEN_LEVEL = 1; // zlib level used to screen filter candidates
 
 // ---------------------------------------------------------------------------
@@ -801,11 +810,10 @@ function deflateOwn(data, passes = DP_PASSES) {
 // ---------------------------------------------------------------------------
 function solveInstance(rgba, width, height) {
   const cands = screenCandidates(rgba, width, height);
-  // Try the 2nd screen candidate only when its level-1 estimate is within 1%
-  // of the best; otherwise the best almost always wins and a second full
-  // deflate is wasted wall time (60 s budget for all 8 instances).
-  const finals = (cands.length > 1 && cands[1].size < cands[0].size * 1.01)
-    ? cands.slice(0, 2) : cands.slice(0, 1);
+  // One finalist only: the level-1 screen's 2nd candidate (within 1%) lost the
+  // own-deflate comparison both times it ran on the practice set, while a
+  // second full deflate costs seconds on every such instance (60 s budget).
+  const finals = cands.slice(0, 1);
   let best = null;
   for (const c of finals) {
     const own = deflateOwn(c.data);
